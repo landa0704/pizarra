@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Pizarra Táctica de Pádel (Vertical, sin scroll)</title>
+<style>
+  :root{
+    --blue:#0B4FA2;
+    --line:#ffffff;
+    --net:#e9e9e9;
+    --teamA:#ff7f11;
+    --teamB:#00bcd4;
+    --ball:#ffd500;
+  }
+  html, body {
+    height:100%; margin:0; overflow:hidden; overscroll-behavior:none; background:#081f47;
+  }
+  body{
+    position: fixed; inset: 0;
+    font-family: -apple-system, system-ui, "Segoe UI", Roboto, Helvetica, Arial;
+    color:#fff; display:flex; flex-direction:column; align-items:center; gap:12px; padding:16px;
+  }
+  h1{font-size:18px; font-weight:700; margin:0; opacity:.92}
+  .toolbar{ display:flex; gap:8px; flex-wrap:wrap; justify-content:center; }
+  .btn{
+    -webkit-tap-highlight-color: transparent;
+    appearance:none; border:0; border-radius:10px;
+    padding:10px 14px; font-weight:600; background:#ffffff; color:#0b3267;
+    box-shadow: 0 2px 8px rgba(0,0,0,.25);
+  }
+  .btn:active{transform:translateY(1px)}
+  .wrap{
+    width: min(92vw, 520px);
+    aspect-ratio: 1 / 2;
+    position:relative;
+    border-radius: 14px;
+    box-shadow: 0 10px 30px rgba(0,0,0,.35), inset 0 0 0 4px rgba(255,255,255,.08);
+    overflow:hidden;
+    background: radial-gradient(100% 100% at 50% 50%, rgba(255,255,255,.06) 0%, rgba(255,255,255,0) 60%) , var(--blue);
+    touch-action: none;
+  }
+  .court{ position:absolute; inset:0; box-sizing:border-box; border:4px solid var(--line); }
+  .net{position:absolute; left:0; right:0; top:50%; height:2px; background:var(--net);}
+  .baseline-top,.baseline-bot,.service-top,.service-bot{
+    position:absolute; left:0; right:0; height:3px; background:var(--line);
+  }
+  .baseline-top{top:0}
+  .baseline-bot{bottom:0}
+  .service-top{top:15%}
+  .service-bot{top:85%}
+  .center-line{
+    position:absolute; width:3px; background:var(--line);
+    left:50%; transform:translateX(-50%);
+    top:15%; height:70%;
+  }
+  .label{position:absolute; top:8px; left:10px; font-size:12px; opacity:.85}
+  .piece{
+    position:absolute; width:44px; height:44px; border-radius:50%;
+    display:flex; align-items:center; justify-content:center; font-weight:800; color:#001a33;
+    touch-action:none; user-select:none; -webkit-user-select:none;
+    box-shadow: 0 6px 16px rgba(0,0,0,.45);
+    border: 3px solid rgba(255,255,255,.85);
+  }
+  .a{background: var(--teamA);} .b{background: var(--teamB);}
+  .ball{width:28px; height:28px; background:var(--ball); border-color:#fff; color:#000; font-size:0.85rem}
+  .hint{font-size:13px; opacity:.8; text-align:center}
+</style>
+</head>
+<body>
+  <h1>Pizarra Táctica de Pádel</h1>
+  <div class="toolbar">
+    <button class="btn" id="resetBtn">Reiniciar posiciones</button>
+    <button class="btn" id="flipBtn">Cambiar de lado</button>
+    <button class="btn" id="lockBtn">Bloquear/Desbloquear fichas</button>
+  </div>
+
+  <div class="wrap" id="wrap">
+    <div class="court" id="court">
+      <div class="baseline-top"></div>
+      <div class="service-top"></div>
+      <div class="center-line"></div>
+      <div class="service-bot"></div>
+      <div class="baseline-bot"></div>
+      <div class="net"></div>
+      <div class="label">Arrastrá las fichas con el dedo</div>
+      <div class="piece a" data-id="A1" data-left="35" data-top="78">A1</div>
+      <div class="piece a" data-id="A2" data-left="65" data-top="78">A2</div>
+      <div class="piece b" data-id="B1" data-left="35" data-top="22">B1</div>
+      <div class="piece b" data-id="B2" data-left="65" data-top="22">B2</div>
+      <div class="piece ball" data-id="BALL" data-left="50" data-top="50">●</div>
+    </div>
+  </div>
+
+  <div class="hint">Sugerencia: en Safari → Compartir → “Agregar a pantalla de inicio” para usarla como app.</div>
+
+<script>
+(function(){
+  const court = document.getElementById('court');
+  const wrap  = document.getElementById('wrap');
+  const pieces = Array.from(document.querySelectorAll('.piece'));
+  const resetBtn = document.getElementById('resetBtn');
+  const flipBtn  = document.getElementById('flipBtn');
+  const lockBtn  = document.getElementById('lockBtn');
+  let locked = false;
+
+  // Evitar scroll/zoom por gestos dentro del tablero (iOS)
+  const stopTouchMove = (e)=>{ e.preventDefault(); };
+  wrap.addEventListener('touchmove', stopTouchMove, {passive:false});
+  court.addEventListener('touchmove', stopTouchMove, {passive:false});
+
+  function placeFromPercent(el){
+    const left = parseFloat(el.dataset.left);
+    const top  = parseFloat(el.dataset.top);
+    el.style.left = `calc(${left}% - ${el.offsetWidth/2}px)`;
+    el.style.top  = `calc(${top}% - ${el.offsetHeight/2}px)`;
+  }
+  pieces.forEach(p=>placeFromPercent(p));
+
+  // Drag con límites
+  let active = null;
+  function onDown(e){
+    if(locked) return;
+    active = e.currentTarget;
+    active.setPointerCapture(e.pointerId);
+  }
+  function onMove(e){
+    if(!active) return;
+    const rect = court.getBoundingClientRect();
+    const el = active;
+    const w = el.offsetWidth, h = el.offsetHeight;
+    let x = e.clientX - rect.left - w/2;
+    let y = e.clientY - rect.top  - h/2;
+    x = Math.max(0, Math.min(x, rect.width - w));
+    y = Math.max(0, Math.min(y, rect.height - h));
+    el.style.left = x + 'px';
+    el.style.top  = y + 'px';
+    el.dataset.left = ( (x + w/2) / rect.width * 100 ).toFixed(2);
+    el.dataset.top  = ( (y + h/2) / rect.height * 100 ).toFixed(2);
+  }
+  function onUp(e){
+    if(!active) return;
+    active.releasePointerCapture(e.pointerId);
+    active = null;
+  }
+  pieces.forEach(p=>{
+    p.addEventListener('pointerdown', onDown);
+    p.addEventListener('pointermove', onMove);
+    p.addEventListener('pointerup', onUp);
+    p.addEventListener('pointercancel', onUp);
+  });
+
+  pieces.forEach(p=>{
+    p.dataset.initLeft = p.dataset.left;
+    p.dataset.initTop  = p.dataset.top;
+  });
+
+  resetBtn.addEventListener('click', ()=>{
+    pieces.forEach(p=>{
+      p.dataset.left = p.dataset.initLeft;
+      p.dataset.top  = p.dataset.initTop;
+      placeFromPercent(p);
+    });
+  });
+
+  flipBtn.addEventListener('click', ()=>{
+    pieces.forEach(p=>{
+      const top = parseFloat(p.dataset.top);
+      const newTop = (100 - top).toFixed(2);
+      p.dataset.top = newTop;
+      placeFromPercent(p);
+    });
+  });
+
+  lockBtn.addEventListener('click', ()=>{
+    locked = !locked;
+    document.body.style.cursor = locked ? 'default' : 'grab';
+    pieces.forEach(p=>{
+      p.style.opacity = locked ? .85 : 1;
+      p.style.filter = locked ? 'grayscale(10%)' : 'none';
+    });
+  });
+
+  window.addEventListener('resize', ()=>{
+    pieces.forEach(placeFromPercent);
+  }, {passive:true});
+})();
+</script>
+</body>
+</html>
